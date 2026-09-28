@@ -41,13 +41,21 @@ std::string Base64Encode(const unsigned char* d, size_t n) {
 }
 
 bool Base64Decode(const std::string& text, std::string& out) {
+    // 严格文法（代码检查 P2 加固）：本模块只消费自家编码器的输出（规范 base64），
+    // 宽松解码（'=' 任意位置截断、悬空位丢弃）会让同一签名存在多种文本形态，
+    // 且超大输入可把 bad_alloc 抛到进程层面
+    if (text.size() > (1u << 20)) return false;   // 密钥/签名远小于 1MiB
     out.clear();
-    out.reserve(text.size() / 4 * 3);
+    out.reserve(text.size() / 4 * 3 + 3);
     unsigned buf = 0;
     int bits = 0;
+    size_t nchars = 0;   // 非空白字符数（含 padding）
+    int pad = 0;
     for (const char c : text) {
         if (c == '\r' || c == '\n' || c == ' ' || c == '\t') continue;
-        if (c == '=') break;   // padding 后忽略其余（本模块只在尾部产生 padding）
+        ++nchars;
+        if (c == '=') { ++pad; continue; }
+        if (pad) return false;   // padding 之后不允许再出现数据
         int v;
         if (c >= 'A' && c <= 'Z') v = c - 'A';
         else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
@@ -62,6 +70,10 @@ bool Base64Decode(const std::string& text, std::string& out) {
             out += (char)((buf >> bits) & 0xFF);
         }
     }
+    if (nchars % 4 != 0) return false;   // 规范编码必为 4 的倍数（含 padding）
+    if (pad > 2) return false;
+    // 悬空位必须为零（"Zh==" 这类非规范编码曾与 "Zg==" 解码相同）
+    if (bits > 0 && (buf & ((1u << bits) - 1)) != 0) return false;
     return true;
 }
 

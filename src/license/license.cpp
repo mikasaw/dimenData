@@ -2,6 +2,7 @@
 #include "license/crypto.h"
 #include "core/json.h"
 #include <windows.h>
+#include <cmath>
 #include <cstdio>
 
 namespace lic {
@@ -102,8 +103,11 @@ bool ParseLicense(const std::string& json_text, LicenseData& l, std::string& err
     }
     const json::Value& o = root.obj.at("license");
     double schema = 0;
-    if (!o.GetNum("schema", schema) || (int)schema != 1) {
-        err = "license.schema 必须为 1";
+    // 严格整数判定：1.9 曾被 (int) 截断为 1 通过（schema 不参与签名，
+    // 混入非整形态属前向兼容/语义降级缺口）
+    if (!o.GetNum("schema", schema) || schema != std::floor(schema) ||
+        schema != 1) {
+        err = "license.schema 必须为整数 1";
         return false;
     }
     o.GetStr("licensee", l.licensee);
@@ -139,15 +143,18 @@ bool Issue(LicenseData& l, const std::string& priv_b64,
     l.sig = sig;
     std::string o = "{\n  \"license\": {\n";
     o += "    \"schema\": 1,\n";
+    // 全部字符串插值过 json::Escape：sub 值与 nonce 曾裸拼，API 层喂入含
+    // 引号的值会产出"自签自验失败"的授权文件（回读 ≠ 签名时内存数据）
     o += "    \"licensee\": \"" + json::Escape(l.licensee) + "\",\n";
-    o += "    \"issued_at\": \"" + l.issued_at + "\",\n";
-    o += "    \"expires_at\": \"" + l.expires_at + "\",\n";
-    o += "    \"fingerprint\": \"" + l.fingerprint + "\",\n    \"sub\": {";
+    o += "    \"issued_at\": \"" + json::Escape(l.issued_at) + "\",\n";
+    o += "    \"expires_at\": \"" + json::Escape(l.expires_at) + "\",\n";
+    o += "    \"fingerprint\": \"" + json::Escape(l.fingerprint) + "\",\n    \"sub\": {";
     bool first = true;
     for (const auto& kv : l.sub) {
         if (!first) o += ',';
         first = false;
-        o += "\n      \"" + json::Escape(kv.first) + "\": \"" + kv.second + "\"";
+        o += "\n      \"" + json::Escape(kv.first) + "\": \"" +
+             json::Escape(kv.second) + "\"";
     }
     o += (l.sub.empty() ? "},\n" : "\n    },\n");
     o += "    \"features\": {";
@@ -159,8 +166,8 @@ bool Issue(LicenseData& l, const std::string& priv_b64,
              json::Escape(kv.second) + "\"";
     }
     o += (l.features.empty() ? "},\n" : "\n    },\n");
-    o += "    \"nonce\": \"" + l.nonce + "\",\n";
-    o += "    \"sig\": \"" + l.sig + "\"\n";
+    o += "    \"nonce\": \"" + json::Escape(l.nonce) + "\",\n";
+    o += "    \"sig\": \"" + json::Escape(l.sig) + "\"\n";
     o += "  }\n}\n";
     json_out = o;
     return true;
@@ -212,11 +219,21 @@ std::string BuildCheckJson(const LicenseCheck& res, const LicenseData* l,
     o += "  \"binding_checked\": " + std::string(res.binding_checked ? "true" : "false") + ",\n";
     o += "  \"binding_ok\": " + std::string(res.binding_ok ? "true" : "false") + ",\n";
     o += "  \"expired\": " + std::string(res.expired ? "true" : "false") + ",\n";
-    char num[64];
-    std::snprintf(num, sizeof num, "%.4f", res.similarity);
-    o += "  \"similarity\": " + std::string(num) + ",\n";
-    std::snprintf(num, sizeof num, "%.2f", threshold);
-    o += "  \"threshold\": " + std::string(num) + ",\n";
+    // 非有限值输出 null：NaN 经 %.4f 会产出裸 "nan"，污染下游 JSON 解析
+    if (std::isfinite(res.similarity)) {
+        char num[64];
+        std::snprintf(num, sizeof num, "%.4f", res.similarity);
+        o += "  \"similarity\": " + std::string(num) + ",\n";
+    } else {
+        o += "  \"similarity\": null,\n";
+    }
+    if (std::isfinite(threshold)) {
+        char num[64];
+        std::snprintf(num, sizeof num, "%.2f", threshold);
+        o += "  \"threshold\": " + std::string(num) + ",\n";
+    } else {
+        o += "  \"threshold\": null,\n";
+    }
     o += "  \"licensee\": \"" + (l ? json::Escape(l->licensee) : "") + "\",\n";
     o += "  \"issued_at\": \"" + (l ? l->issued_at : "") + "\",\n";
     o += "  \"expires_at\": \"" + (l ? l->expires_at : "") + "\",\n";

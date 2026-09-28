@@ -477,6 +477,21 @@ void FuzzSmbios(Fuzz& f, Rng& r, long long rounds) {
             if (ok) CheckSmbiosBounds(f, d, noise.size());
             continue;
         }
+        if (r.Range(100) < 10) {
+            // 定向字典：头部声明长度取 32 位回绕区（8u+len 模运算回绕，曾绕过
+            // 校验造成越界读）与 0——随机噪声落入这些值的概率约 8/2^32，打不到
+            std::vector<uint8_t> v = full;
+            const uint32_t bad[9] = { 0, 0xFFFFFFF8u, 0xFFFFFFF9u, 0xFFFFFFFAu,
+                                      0xFFFFFFFBu, 0xFFFFFFFCu, 0xFFFFFFFDu,
+                                      0xFFFFFFFEu, 0xFFFFFFFFu };
+            const uint32_t t = bad[r.Range(9)];
+            v[4] = (uint8_t)t; v[5] = (uint8_t)(t >> 8);
+            v[6] = (uint8_t)(t >> 16); v[7] = (uint8_t)(t >> 24);
+            SmbiosData d; std::string err;
+            const bool ok = ParseSmbios(v.data(), v.size(), d, err);
+            if (ok) CheckSmbiosBounds(f, d, v.size());
+            continue;
+        }
         // 合法表逐字节变异
         const std::vector<uint8_t> mutated = MutateBytes(r, full, 5);
         SmbiosData d; std::string err;
@@ -782,6 +797,7 @@ struct LicenseFixture {
         base.sub["board"] = std::string(64, 'B');
         base.sub["cpu"] = std::string(64, 'C');
         base.features["seats"] = "5";
+        base.features["quote"] = "a\"b";   // 锁定 Issue 序列化转义（曾裸拼 sub/nonce）
         base.nonce = "0123456789ABCDEF0123456789ABCDEF";
         machine_a.master = base.fingerprint;
         machine_a.sub = base.sub;

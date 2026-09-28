@@ -149,6 +149,20 @@ TEST(smbios_parser, rejects_bad_buffer) {
     // 声明长度越过缓冲边界
     uint8_t lying[8] = { 0, 3, 7, 1, 0xFF, 0, 0, 0 };
     CHECK(!ParseSmbios(lying, sizeof lying, d, err));
+    // 32 位回绕防线：tableLen>=0xFFFFFFF8 时 8u+len 模运算回绕，曾绕过校验
+    // 造成 end=table+4GB 的越界读（评审探针实证的 P0）
+    for (uint32_t t = 0xFFFFFFF8u; ; ++t) {
+        uint8_t wrap[8] = { 0, 3, 7, 1 };
+        wrap[4] = (uint8_t)t;
+        wrap[5] = (uint8_t)(t >> 8);
+        wrap[6] = (uint8_t)(t >> 16);
+        wrap[7] = (uint8_t)(t >> 24);
+        CHECK(!ParseSmbios(wrap, sizeof wrap, d, err));
+        if (t == 0xFFFFFFFFu) break;
+    }
+    // 空表（tableLen=0）不得当成功
+    uint8_t empty[8] = { 0, 3, 7, 1 };
+    CHECK(!ParseSmbios(empty, sizeof empty, d, err));
 }
 
 TEST(smbios_parser, survives_malformed_structures) {

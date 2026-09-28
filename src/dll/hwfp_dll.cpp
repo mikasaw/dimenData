@@ -66,7 +66,8 @@ HWFP_API int Hwfp_CheckLicense(const char* license_json_utf8,
     if (!out_result_json) return 2;
     *out_result_json = nullptr;
     if (!license_json_utf8 || !pubkey_b64) return 2;
-    if (threshold <= 0.0 || threshold > 1.0) threshold = 0.85;
+    // NaN 与任何比较都为 false，肯定式 (0,1] 校验会被穿透 → 用否定式替换为默认
+    if (!(threshold > 0.0 && threshold <= 1.0)) threshold = 0.85;
 
     lic::LicenseData l;
     std::string err;
@@ -77,13 +78,20 @@ HWFP_API int Hwfp_CheckLicense(const char* license_json_utf8,
         return rc ? rc : 5;
     }
 
-    // 绑定授权需要本机指纹；签名有效时才值得花采集开销（与 CLI 口径一致）
+    // 绑定授权需要本机指纹；签名有效时才值得花采集开销（与 CLI 口径一致）。
+    // 采集失败也产出明细 JSON（契约：rc!=2 时 *out 尽可能非空，见头文件）
     fp::FingerprintOutput current;
     bool sig_precheck_ok = lic::VerifySignature(l, pubkey_b64);
     if (sig_precheck_ok && l.bound()) {
         HwfpConfig cfg;
         CollectorManager::RunResult rr;
-        if (!runner::CollectFingerprint(cfg, rr, current)) return 3;
+        if (!runner::CollectFingerprint(cfg, rr, current)) {
+            lic::LicenseCheck res;
+            res.reasons.push_back("采集失败：无法生成本机指纹");
+            const int orc = SetOut(out_result_json,
+                                   lic::BuildCheckJson(res, &l, threshold));
+            return orc ? orc : 3;
+        }
     }
     lic::LicenseCheck res;
     lic::Check(license_json_utf8, pubkey_b64,

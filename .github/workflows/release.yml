@@ -29,6 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate tag format
+        run: |
+          echo %TAG%| findstr /r /c:"^v[0-9][0-9.]*[0-9]$" >nul
+          if errorlevel 1 (
+            echo bad tag format: %TAG%
+            exit /b 1
+          )
+
       - name: Build hwfp.exe and hwfp.dll
         run: |
           build.cmd app || exit /b 1

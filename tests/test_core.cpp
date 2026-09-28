@@ -96,3 +96,18 @@ TEST(core, registry_register_and_order) {
 }
 
 // main 在 tests/test_main.cpp，各测试 TU 通过 TEST 宏自注册
+
+// —— 线程池异常防线（代码检查 P1 修复）：任务抛异常不得逃出线程函数 ——
+// （逃出即 std::terminate，hwfp.dll 场景会带崩第三方宿主进程）
+#include "core/thread_pool.h"
+#include <stdexcept>
+
+TEST(thread_pool, task_exception_does_not_terminate) {
+    ThreadPool pool(2);
+    pool.Post([] { throw std::runtime_error("boom"); });
+    pool.Post([] {});                       // 后续任务仍被消费
+    pool.WaitIdle();                        // 不因 busy_ 卡死而挂起
+    CHECK(pool.HadTaskException());         // 异常被记录
+    pool.Post([] {});                       // 池仍可用
+    pool.WaitIdle();
+}

@@ -43,9 +43,9 @@ HWFP_API int Hwfp_Collect(char** out_json);
 HWFP_API int Hwfp_CollectWithConfig(const char* config_json_utf8, char** out_json);
 
 // 授权校验：签名 + 有效期 + 机器绑定（绑定需本机采集，按默认配置）。
-// threshold <=0 或 >1 时用默认 0.85。
-// 返回 0/5/6（语义见上），*out_json 为校验明细 JSON（即使校验失败也非空，
-// 除非 license_json/pubkey 非法导致返回 2）。
+// threshold <=0 或 >1 时（含 NaN）用默认 0.85。
+// 返回 0/5/6（语义见上）；*out_result_json 为校验明细 JSON——rc 0/5/6 必非空，
+// rc 3（采集失败）也带明细；仅 rc 2（参数错误）或内部分配失败时为空。
 HWFP_API int Hwfp_CheckLicense(const char* license_json_utf8,
                                const char* pubkey_b64,
                                double threshold,

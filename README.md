@@ -35,7 +35,7 @@
 ## 构建（MSVC，无 CMake）
 
 ```bat
-build.cmd               # 构建并运行全部单测（69 用例）
+build.cmd               # 构建并运行全部单测（73 用例）
 build.cmd app           # 构建 build\hwfp.exe
 build.cmd smoke         # 构建并运行冒烟（归并采集 + 指纹）
 build.cmd fuzz 200000   # 构建并运行确定性模糊测试（缺省 20 万轮）
@@ -89,7 +89,7 @@ hwfp.exe license --check license.json --pubkey k.pub [--threshold 0.85]
 
 ## 测试与模糊测试
 
-- **单测**：69 用例，零依赖自研框架（`tests/`），解析器与授权夹具全部为合成值。
+- **单测**：73 用例，零依赖自研框架（`tests/`），解析器与授权夹具全部为合成值。
 - **模糊测试**（`tools/fuzz_main.cpp`，`build.cmd fuzz [轮数] [种子]`）：七个目标
   （json / config / smbios / edid / nvidiasmi / pipeline / license），确定性种子、内建
   判定 oracle——合法基线精确还原、失败必有错误信息、JSON 数值文本自稳定、nvidia-smi
@@ -130,7 +130,7 @@ src/fingerprint/ 指纹引擎（规范化/加权/SHA-256）与 CNG 封装
 src/license/     离线授权（RSA-2048 签名 / canonical / 校验）
 src/dll/         hwfp.dll C ABI 导出（含公共头 hwfp_dll.h）
 src/cli/         hwfp.exe 入口与报告（schema v1）构建/解析
-tests/           零依赖单测（69 用例）
+tests/           零依赖单测（73 用例）
 tools/           冒烟入口、确定性模糊测试入口、DLL 集成消费者
 poc/             M1 验证用采集 demo（作为工程留痕保留）
 config/          默认配置

@@ -78,6 +78,18 @@ TEST(base64, rfc4648_vectors) {
     CHECK(!lic::Base64Decode("Zm9*v", dec));
 }
 
+TEST(base64, strict_rejects_malleable_forms) {
+    // 代码检查 P2 加固：同一签名不得存在多种文本形态
+    std::string dec;
+    CHECK(!lic::Base64Decode("Zm9vYg==@@", dec));   // padding 之后出现数据
+    CHECK(!lic::Base64Decode("Zg==@@@", dec));
+    CHECK(!lic::Base64Decode("Zh==", dec));         // 悬空位非零（曾与 Zg== 同解）
+    CHECK(!lic::Base64Decode("Zg=", dec));          // 长度非 4 的倍数
+    CHECK(!lic::Base64Decode("Zm9vY", dec));
+    CHECK(!lic::Base64Decode(std::string((1u << 20) + 4, 'A'), dec));   // 超长拒绝
+    CHECK(lic::Base64Decode("Zg==", dec) && dec == "f");   // 规范形态不受影响
+}
+
 TEST(crypto, rsa_sign_verify) {
     ASSERT(Keys().ok);
     const std::string msg = "HWFP-LICENSE-V1\nlicensee=测试客户";
@@ -271,7 +283,31 @@ TEST(license, rejects_malformed_and_injection) {
     CHECK(!lic::ParseLicense(
         "{\"license\":{\"schema\":1,\"licensee\":\"a\\nb\",\"nonce\":\"x\"}}",
         p, err));
-        CHECK(!lic::ParseLicense(
+    CHECK(!lic::ParseLicense(
         "{\"license\":{\"schema\":1,\"licensee\":\"ok\",\"nonce\":\"x\","
         "\"features\":{\"a=b\":\"1\"}}}", p, err));
+}
+
+TEST(license, schema_and_serialization_hardening) {
+    ASSERT(Keys().ok);
+    lic::LicenseData p;
+    std::string err;
+    // schema 非整形态必须拒绝（1.9 曾被 (int) 截断为 1 通过）
+    CHECK(!lic::ParseLicense(
+        "{\"license\":{\"schema\":1.9,\"licensee\":\"a\",\"nonce\":\"x\"}}", p, err));
+    CHECK(!lic::ParseLicense(
+        "{\"license\":{\"schema\":\"1\",\"licensee\":\"a\",\"nonce\":\"x\"}}", p, err));
+
+    // Issue 全转义：sub 值/nonce 含引号（JSON 注入尝试）→ 产物仍可回读、
+    // 字段逐一致、验签通过（此前裸拼会产出"自签自验失败"的授权文件）
+    lic::LicenseData l = MakeLicense();
+    l.sub["board"] = "v\", \"x\": \"1";
+    l.nonce = "ab\"cd";
+    std::string text;
+    CHECK(lic::Issue(l, Keys().priv, text, err));
+    lic::LicenseData back;
+    CHECK(lic::ParseLicense(text, back, err));
+    CHECK_STREQ(back.sub["board"].c_str(), l.sub["board"].c_str());
+    CHECK_STREQ(back.nonce.c_str(), l.nonce.c_str());
+    CHECK(lic::VerifySignature(back, Keys().pub));
 }

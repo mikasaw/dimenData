@@ -251,12 +251,16 @@ MergedResults MergeAll(const std::map<FieldKey, std::vector<Candidate>>& by_key,
                 e.value  = best->front()->c->value;   // 一致组代表（并列取最高优先级）
                 e.channel = best->front()->c->channel;
                 e.ok     = true;
+                // 展示键：无键组不外泄 "\x01N" 哨兵（曾以 \u0001 形式出现在报告 note）
+                const std::string shown =
+                    g.unkeyed_order < 0 ? g.key
+                                        : "无键#" + std::to_string(g.unkeyed_order);
                 if (best->size() >= 2) {
                     e.confidence = "high";
-                    e.note = "实例对齐跨通道一致(键 " + g.key + ")";
+                    e.note = "实例对齐跨通道一致(键 " + shown + ")";
                 } else if (g.cands.size() >= 2) {
                     e.confidence = "fallback";
-                    e.note = "实例 " + g.key + " 跨通道分歧(" +
+                    e.note = "实例 " + shown + " 跨通道分歧(" +
                              std::to_string(g.cands.size()) + ")，取最高优先级";
                 } else {
                     e.confidence = "single";
@@ -316,10 +320,12 @@ MergedResults MergeAll(const std::map<FieldKey, std::vector<Candidate>>& by_key,
             continue;
         }
 
-        // 单候选 / FirstByPriority：取第一个有效候选（即最高优先级）
+        // 单候选 / FirstByPriority：取第一个有效候选（即最高优先级）。
+        // confidence 只在 Consensus 单有效候选时标 "single"（仅单通道）；
+        // FirstByPriority 多通道有值本就不做交叉验证，不再误标（文档语义对齐）
         r.value      = valid.front().c->value;
         r.channel    = valid.front().c->channel;
-        r.confidence = valid.size() >= 2 ? "single" : "";
+        r.confidence = (st == MergeStrategy::Consensus) ? "single" : "";
         r.note       = valid.front().c->note;
         r.ok         = true;
         out[key].push_back(r);

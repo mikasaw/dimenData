@@ -1,5 +1,6 @@
 #include "core/collector_manager.h"
 #include "core/channel_registry.h"
+#include "core/com_mta.h"
 #include "core/thread_pool.h"
 #include <windows.h>
 #include <algorithm>
@@ -40,8 +41,9 @@ CollectorManager::RunResult CollectorManager::Run(
         return eff_prio[channels[a]->Name()] < eff_prio[channels[b]->Name()];
     });
 
-    // 工作线程初始化：MTA 模式注册 COM（已注册时 S_FALSE，幂等）
-    ThreadPool pool(workers, [] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); });
+    // 工作线程初始化：MTA 模式注册 COM（已注册时 S_FALSE，幂等；
+    // S_OK 时线程退出自动 CoUninitialize 配对）
+    ThreadPool pool(workers, [] { com::InitMtaScoped(); });
 
     std::mutex mu;
     std::map<FieldKey, std::vector<Candidate>> by_key;

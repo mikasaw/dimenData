@@ -172,6 +172,25 @@ TEST(merger, nic_consensus_aligned_by_mac) {
     }
 }
 
+TEST(merger, first_by_priority_no_false_single) {
+    // 代码检查 P2：FirstByPriority 多通道有值本就不做交叉验证，不得标
+    // "single"（该词保留给 Consensus/Aligned 的"仅单通道"语义）
+    auto m = One(FieldKey::kSysSerial,
+                 { Cand("native", "AAA-1"), Cand("wmi", "BBB-2") });
+    auto r = MergeAll(m);
+    CHECK(r[FieldKey::kSysSerial][0].confidence.empty());
+    CHECK_STREQ(r[FieldKey::kSysSerial][0].value, "AAA-1");   // 取值不变
+
+    // Consensus 单有效候选仍标 single（语义正确路径）；两候选分歧是 fallback
+    std::map<FieldKey, MergeStrategy> ov;
+    ov[FieldKey::kSysSerial] = MergeStrategy::Consensus;
+    auto m1 = One(FieldKey::kSysSerial, { Cand("native", "AAA-1") });
+    auto r2 = MergeAll(m1, &ov);
+    CHECK_STREQ(r2[FieldKey::kSysSerial][0].confidence, "single");
+    auto r3 = MergeAll(m, &ov);
+    CHECK_STREQ(r3[FieldKey::kSysSerial][0].confidence, "fallback");
+}
+
 TEST(merger, consensus_tie_break_by_rank) {
     // T6 复审用例：{2,2} 并列时取含 rank0 候选的组，而非字典序靠前的组
     std::map<FieldKey, MergeStrategy> ov;

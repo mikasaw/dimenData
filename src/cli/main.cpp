@@ -165,7 +165,15 @@ int CmdLicense(int argc, char** argv) {
         else if (a == "--pubkey" && i + 1 < argc) pubkey_path = argv[++i];
         else if (a == "--expires" && i + 1 < argc) expires = argv[++i];
         else if (a == "--floating") floating = true;
-        else if (a == "--threshold" && i + 1 < argc) threshold = std::strtod(argv[++i], nullptr);
+        else if (a == "--threshold" && i + 1 < argc) {
+            char* end = nullptr;
+            threshold = std::strtod(argv[++i], &end);
+            // 全串消费 + NaN 防线：NaN 与任何比较都为 false，能穿透 (0,1] 校验
+            if (!end || *end != '\0') {
+                std::fprintf(stderr, "--threshold 应为 (0,1] 内的数字: %s\n", argv[i]);
+                return 2;
+            }
+        }
         else if (a == "-o" && i + 1 < argc) out_path = argv[++i];
         else if (a == "--config" && i + 1 < argc) { config_path = argv[++i]; have_config = true; }
         else {
@@ -178,7 +186,7 @@ int CmdLicense(int argc, char** argv) {
         std::fprintf(stderr, "license 需要 --issue 或 --check（二选一）\n");
         return 2;
     }
-    if (threshold <= 0.0 || threshold > 1.0) {
+    if (!(threshold > 0.0 && threshold <= 1.0)) {   // NaN 两个比较皆 false，须用否定式
         std::fprintf(stderr, "--threshold 应在 (0,1]\n");
         return 2;
     }
@@ -351,10 +359,12 @@ int main(int argc, char** argv) {
         std::printf("{\n");
         std::printf("  \"master\": \"%s\",\n", fingerprint.master.c_str());
         std::printf("  \"old_master_recorded\": \"%s\",\n", old_fp.master.c_str());
-        std::printf("  \"old_master_recomputed\": \"%s\",\n", recomputed.master.c_str());
         std::printf("  \"algo\": {\"recorded\": %d, \"current\": %d},\n",
                     old_fp.algo, fp::kAlgoVersion);
         std::printf("  \"algorithm_changed\": %s,\n", algo_same ? "false" : "true");
+        // 注：不输出 old_master_recomputed——它正是伪造"篡改但重算一致"报告所需的
+        // 目标哈希（改字段→读该值→写回 fingerprint.master 即可骗过 integrity）。
+        // 完整性语义限于"报告自洽"，防伪造需报告签名（后续任务）。
         // 配置覆盖提示：重算用当前配置的权重，须与生成报告时一致，否则 integrity 无意义
         std::printf("  \"weights_override\": %s,\n",
                     applied.weights.empty() ? "false" : "true");

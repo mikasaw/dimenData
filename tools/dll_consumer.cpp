@@ -5,6 +5,7 @@
 // ============================================================
 #include <windows.h>
 #include "dll/hwfp_dll.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -58,6 +59,14 @@ int main() {
           "Hwfp_CheckLicense garbage -> 5 with detail json");
     Check(res && std::strstr(res, "\"valid\": false") != nullptr,
           "garbage license detail says valid:false");
+
+    // 4b. NaN 阈值防线：必须被替换为 0.85 且输出保持合法 JSON（曾输出裸 nan）
+    Check(Hwfp_CheckLicense("{}", "not-a-key",
+                            std::sqrt(-1.0), &res) == 5 && res != nullptr,
+          "Hwfp_CheckLicense NaN threshold replaced");
+    Check(res && std::strstr(res, "\"nan\"") == nullptr &&
+          std::strstr(res, "0.85") != nullptr,
+          "NaN threshold output stays valid JSON");
 
     // 5. 释放（含 NULL）
     Hwfp_Free(json);

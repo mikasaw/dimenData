@@ -3,6 +3,7 @@
 #include "channels/wmi_channel.h"
 #include "channels/wmi_util.h"
 #include "core/channel_registry.h"   // REGISTER_CHANNEL 宏
+#include "core/com_mta.h"
 #include "core/textutil.h"
 #include <comdef.h>
 #include <Wbemidl.h>
@@ -164,7 +165,9 @@ bool WmiChannel::EnsureConnected() {
 
     if (!init_done_) {
         init_done_ = true;
-        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        // S_OK 时经线程本地守卫在线程退出时 CoUninitialize 配对（此前调用线程
+        // 被永久改为 MTA——hwfp.dll 宿主线程受污染）
+        HRESULT hr = com::InitMtaScoped();
         if (hr == RPC_E_CHANGED_MODE) hr = S_FALSE;   // 已以 STA 初始化，仍可继续
         if (FAILED(hr)) { last_error_ = "CoInitializeEx failed"; return false; }
         // 已被其他组件初始化(RPC_E_TOO_LATE)不影响使用
@@ -239,7 +242,20 @@ const WmiChannel::ClassCache& WmiChannel::EnsureClass(const std::wstring& wql, v
 
     ULONG got = 0;
     IWbemClassObject* obj = nullptr;
-    while (en->Next(WBEM_INFINITE, 1, &obj, &got) == S_OK) {
+    // 枚举终止三态区分（代码检查 P1 修复）：WBEM_S_FALSE=正常结束；
+    // 其他错误码（超时/连接断/拒绝）曾与正常结束混同，残缺行集被当完整
+    // 结果缓存——多实例类静默丢尾部且污染 ConsensusAligned 置信度
+    bool truncated = false;
+    for (;;) {
+        const HRESULT nx = en->Next(WBEM_INFINITE, 1, &obj, &got);
+        if (nx == WBEM_S_FALSE) break;                      // 正常结束
+        if (nx != S_OK) {                                   // 中途失败 → 整类置失败
+            char b[16];
+            std::snprintf(b, sizeof b, "0x%08lX", (unsigned long)nx);
+            entry->error = std::string("enumeration aborted hr=") + b;
+            truncated = true;
+            break;
+        }
         // 整行属性枚举：类查询一次，任意属性字段共享
         std::map<std::string, std::string> row;
         if (SUCCEEDED(obj->BeginEnumeration(WBEM_FLAG_NONSYSTEM_ONLY))) {
@@ -258,7 +274,14 @@ const WmiChannel::ClassCache& WmiChannel::EnsureClass(const std::wstring& wql, v
         obj->Release();
     }
     en->Release();
-    entry->ok = true;
+    // 中途失败：已收行不可信（缺尾部实例），丢弃并置类查询失败，由降级链
+    // 接管（其他通道供数或 note 标注）——而不是把残缺当成功
+    if (truncated) {
+        entry->rows.clear();
+        entry->ok = false;
+    } else {
+        entry->ok = true;
+    }
     entry->done = true;
     return *entry;
 }

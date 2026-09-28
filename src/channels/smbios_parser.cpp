@@ -54,7 +54,12 @@ bool ParseSmbios(const uint8_t* buf, size_t len, SmbiosData& out, std::string& e
     out.minor = buf[2];
     const uint32_t tableLen =
         (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
-    if (8u + tableLen > len) { err = "declared table length overruns buffer"; return false; }
+    // 64 位宽度求和：8u+tableLen 按 32 位模运算，tableLen>=0xFFFFFFF8 时和回绕成
+    // 小值绕过校验，随后 ForEach 以 end=table+4GB 越界读（评审探针实证的 P0）
+    if (tableLen == 0 || (uint64_t)8 + tableLen > len) {
+        err = "declared table length overruns buffer";
+        return false;
+    }
     const uint8_t* table = buf + 8;
 
     ForEach(table, tableLen, 0, [&](const uint8_t* p, uint8_t l) {

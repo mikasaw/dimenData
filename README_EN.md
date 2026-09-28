@@ -43,7 +43,7 @@ Collects key hardware and system identifiers on Windows and produces a device fi
 ## Build (MSVC, no CMake)
 
 ```bat
-build.cmd               # build and run all unit tests (69 cases)
+build.cmd               # build and run all unit tests (73 cases)
 build.cmd app           # build build\hwfp.exe
 build.cmd smoke         # build and run smoke test (collect + merge + fingerprint)
 build.cmd fuzz 200000   # build and run the deterministic fuzzer (default 200k rounds)
@@ -105,7 +105,7 @@ see rule R16).
 
 ## Tests & fuzzing
 
-- **Unit tests**: 69 cases, zero-dependency in-house framework (`tests/`); all parser and
+- **Unit tests**: 73 cases, zero-dependency in-house framework (`tests/`); all parser and
   license fixtures use synthetic values.
 - **Fuzzing** (`tools/fuzz_main.cpp`, `build.cmd fuzz [rounds] [seed]`): seven targets
   (json / config / smbios / edid / nvidiasmi / pipeline / license), fully deterministic seeds
@@ -129,7 +129,7 @@ src/fingerprint/ fingerprint engine (normalization, weighting, SHA-256) and CNG 
 src/license/     offline licensing (RSA-2048 signatures / canonical / verification)
 src/dll/         hwfp.dll C ABI exports (public header hwfp_dll.h)
 src/cli/         hwfp.exe entry point and report (schema v1) build/parse
-tests/           zero-dependency unit tests (69 cases)
+tests/           zero-dependency unit tests (73 cases)
 tools/           smoke runner, deterministic fuzz harness, DLL integration consumer
 poc/             M1 proof-of-concept collectors (kept as engineering evidence)
 config/          default configuration

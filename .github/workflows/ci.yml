@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       fuzz_rounds:
-        description: "total fuzz rounds (split across 6 targets)"
+        description: "total fuzz rounds (split across 7 targets)"
         required: false
         default: "50000"
   schedule:
